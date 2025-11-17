@@ -1,0 +1,10 @@
+transformers
+torch
+bitsandbytes
+pandas
+openpyxl
+seleniumbase
+huggingface-hub
+llama-cpp-python
+beautifulsoup4
+lxml
