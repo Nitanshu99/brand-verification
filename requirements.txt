@@ -8,3 +8,4 @@ huggingface-hub
 llama-cpp-python
 beautifulsoup4
 lxml
+litellm

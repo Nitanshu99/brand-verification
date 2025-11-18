@@ -81,19 +81,17 @@ OUTPUT JSON:
 
 
 # ==============================================================================
-# CART FUNCTIONALITY VERIFICATION (NEW VERSION - NO DOM)
+# CART FUNCTIONALITY VERIFICATION (NEW VERSION - AUGMENTED INPUT)
 # ==============================================================================
 
 CART_VERIFICATION_PROMPT = Template(f"""System: {SYSTEM_PROMPT_CONTENT}
 
 User:
-Independently analyze the following website content to determine if it has a
+Independently analyze the provided HTML snippets and text to determine if the website has a
 FUNCTIONAL shopping cart. This is an international site; the cart 
 may be in any language (e.g., "Mon Panier", "Warenkorb", "Add to Cart").
 
-WEBSITE: $url
-
-CONTENT:
+EVIDENCE (Analyze this first for keywords in context):
 $content
 
 FUNCTIONAL CART means:
@@ -115,7 +113,7 @@ OUTPUT JSON:
 {{
   "has_functional_cart": true/false,
   "confidence": 0.0-1.0,
-  "reasoning": "what you found (e.g., 'Found French cart text Mon Panier')"
+  "reasoning": "what you found (e.g., 'Found HTML snippet for minicart with 'Mon Panier' text')"
 }}
 """)
 

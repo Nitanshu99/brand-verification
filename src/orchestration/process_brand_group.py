@@ -15,7 +15,6 @@ from src.collision.identify_majority import identify_majority_and_minority_group
 from src.collision.flag_minority import flag_minority_websites
 
 # --- Individual Processing Import ---
-# This is the new SeleniumBase-powered function
 from src.orchestration.process_single_website import process_single_website 
 
 
@@ -25,7 +24,7 @@ def process_brand_group(brand_name: str, brand_group_df: pd.DataFrame) -> pd.Dat
     collision detection and verification of the majority group.
     
     This function implements Step 3 (A, B, and C) from the README's
-    Processing Flow [cite: brand-verification-readme.md].
+    Processing Flow.
     
     Args:
         brand_name: The name of the brand.
@@ -47,10 +46,14 @@ def process_brand_group(brand_name: str, brand_group_df: pd.DataFrame) -> pd.Dat
     majority_indices = list(brand_group_df.index)
     official_domains = [] # No official domains by default
 
+    # --- FIX: Initialize cache to None, updated by analyze_websites later ---
+    scraping_cache = {} 
+    
     # Only run collision detection if there's more than one site
     if len(brand_group_df) > 1:
         # A. Get pre-analysis data (titles, descriptions) using SeleniumBase
-        analyzed_data = analyze_websites_for_collision_data(brand_group_df)
+        # --- FIX: Unpack tuple including the scraping cache ---
+        analyzed_data, scraping_cache = analyze_websites_for_collision_data(brand_group_df)
         
         # B. Run LLM clustering
         cluster_response = cluster_websites_by_industry(brand_name, analyzed_data)
@@ -95,13 +98,18 @@ def process_brand_group(brand_name: str, brand_group_df: pd.DataFrame) -> pd.Dat
         # Get the full row as a Series, then convert to a dict
         # to pass to the processing function.
         row_series = brand_group_df.loc[index]
+        
+        # --- FIX: Explicitly cast to str to clear the Pylance warning/error ---
+        url = str(row_series[INTERNAL_URL_COL]) 
+        
+        # --- FIX: Retrieve cached result using the correctly cast str URL ---
+        cached_result = scraping_cache.get(url) 
             
         # Process the single website.
-        # We pass the entire row (as a dict) so the function can
-        # access all columns (like 'store_status', 'Website URL', etc.)
         flag, reason = process_single_website(
             row=row_series.to_dict(),
-            official_domains=official_domains
+            official_domains=official_domains,
+            cached_scrape_result=cached_result # Pass the cache result (or None)
         )
         
         # Update the DataFrame with the result

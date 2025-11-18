@@ -51,7 +51,7 @@ MAX_RETRIES = int(os.getenv("MAX_RETRIES", 3))
 # --- Decision Thresholds ---
 # Thresholds from README [cite: brand-verification-readme.md]
 MINORITY_THRESHOLD = float(os.getenv("MINORITY_THRESHOLD", 0.3))
-CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", 0.8))
+CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", 0.5))
 
 # --- Logging Configuration ---
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
