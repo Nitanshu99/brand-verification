@@ -8,8 +8,6 @@ for all Excel files in the input directory.
 Usage:
     python main.py
     python main.py --input_dir path/to/my/input --output_dir path/to/my/output
-    python main.py --resume (or 'pause', 'continue')
-    python main.py update
 """
 
 import argparse
@@ -48,45 +46,22 @@ def main():
         default="data/output/",
         help="Path to the directory to save output results (default: data/output/)."
     )
-    # NEW ARGUMENT FOR RESUMPTION/CONTINUE
-    parser.add_argument(
-        "--resume",
-        action="store_true",
-        help="Resume processing from the last saved state in the output file."
-    )
-    parser.add_argument(
-        "action",
-        nargs='?',
-        type=str.lower,
-        default="run",
-        help="Optional action: 'run' (default), 'resume'/'continue'/'pause', or 'update'."
-    )
+    
+    # REMOVED: --resume and action arguments.
+    # The pipeline now automatically resumes if it finds an existing output file.
+    
     args = parser.parse_args()
     
     input_dir = args.input_dir
     output_dir = args.output_dir
     
-    # Determine if update mode should be active
-    update_mode = args.action == 'update'
-    
-    # Determine if resume mode should be active based on flags/actions
-    resume_mode = args.resume or args.action in ['resume', 'continue', 'pause']
-
-    # If update mode is active, it overrides resume mode (start fresh)
-    if update_mode:
-        resume_mode = False
-
     logger.info(f"Input directory set to: {input_dir}")
     logger.info(f"Output directory set to: {output_dir}")
-    logger.info(f"Resume Mode: {resume_mode}")
-    logger.info(f"Update Mode: {update_mode}")
 
     try:
-        if args.action == 'pause':
-            logger.info("Action is 'pause'. Exiting pipeline after initialization check.")
-            sys.exit(0)
-            
         # 3. Download Model (if necessary)
+        # This will check if the model from settings.py exists
+        # and download it if it doesn't.
         logger.info("Checking for model file...")
         download_model_if_not_exists()
         logger.info("Model check complete.")
@@ -123,9 +98,9 @@ def main():
 
             logger.info(f"--- Starting pipeline for: {filename} ---")
             
-            # Run the pipeline for this single file, passing both flags
-            # This line now correctly matches the run_pipeline signature:
-            run_pipeline(input_path, output_path, resume=resume_mode, update=update_mode) 
+            # Run the pipeline for this single file
+            # FIXED: Removed resume= and update= arguments.
+            run_pipeline(input_path, output_path)
             
             logger.info(f"--- Pipeline complete for: {filename}. Results saved to: {output_path} ---")
 

@@ -81,67 +81,48 @@ OUTPUT JSON:
 
 
 # ==============================================================================
-# CART FUNCTIONALITY VERIFICATION (NEW VERSION - AUGMENTED INPUT)
+# CART FUNCTIONALITY VERIFICATION (UPDATED FOR 4-LEVEL DETECTION)
 # ==============================================================================
 
 CART_VERIFICATION_PROMPT = Template(f"""System: {SYSTEM_PROMPT_CONTENT}
 
 User:
-Independently analyze the provided HTML snippets and text to determine if the website has a
-FUNCTIONAL shopping cart. This is an international site; the cart 
-may be in any language (e.g., "Mon Panier", "Warenkorb", "Add to Cart").
+Independently analyze the provided evidence to determine if the website has a
+FUNCTIONAL shopping cart.
 
-EVIDENCE (Analyze this first for keywords in context):
+EVIDENCE (Analyze this first!):
 $content
 
+INSTRUCTIONS:
+1. Look for "SYSTEM_DETECTED_CART_EVIDENCE" in the text above.
+   - If the system found "L1", "L2", "L3", or "L4" signals (e.g., "Found element matching #cart"), this is STRONG evidence of a cart.
+   - Trust these technical signals even if the page text is in a foreign language.
+
+2. Look for keywords in the "PAGE_TEXT_CONTENT":
+   - "Add to Cart", "Buy Now", "Checkout", "Basket", "Bag".
+   - International terms: "Panier" (FR), "Warenkorb" (DE), "Ostoskori" (FI), "Kassa" (SE/FI).
+
 FUNCTIONAL CART means:
-- The user can purchase products directly from the site.
-- Look for cart/basket keywords ("Panier", "Cart", "Warenkorb", "Checkout", etc.).
-- Look for "Add to Cart" or equivalent buttons.
+- The site allows purchasing products directly.
+- Technical evidence (L1-L4) confirms cart code exists.
 
 NOT FUNCTIONAL means:
-- The site is a catalog only.
-- The site only has "Request Quote" or "Find a Dealer" forms.
-- Cart buttons are fake or lead nowhere.
+- Catalog only (no buy buttons).
+- "Request Quote" only.
+- Fake buttons.
 
-CRITICAL: Be honest.
-- If you see a functional cart (in any language) → say YES
-- If you don't see one → say NO
-- When uncertain → say NO (conservative)
+CRITICAL: 
+- If you see "SYSTEM_DETECTED_CART_EVIDENCE" → Say YES.
+- If you see clear buy buttons in text → Say YES.
+- Otherwise → Say NO.
 
 OUTPUT JSON:
 {{
   "has_functional_cart": true/false,
   "confidence": 0.0-1.0,
-  "reasoning": "what you found (e.g., 'Found HTML snippet for minicart with 'Mon Panier' text')"
+  "reasoning": "Explain what evidence (L1/L2/Text) you found."
 }}
 """)
-
-
-# ==============================================================================
-# FINAL DECISION LOGIC (for reference, not sent to LLM)
-# ==============================================================================
-
-# This comment is now updated to reflect the new logic
-DECISION_MATRIX_RULES = """
-Decision Matrix (Simplified: LLM-Only):
-
-Pass (Flag=0) ONLY if ALL true:
-- No redirect
-- Brand legitimate: YES
-- LLM confirms cart: YES  
-
-Fail (Flag=1) if ANY:
-- Website redirects
-- Brand not legitimate
-- LLM says NO (No cart)
-
-Reasons:
-- "Website redirects"
-- "No cart functionality"
-- "Not legitimate brand"
-- "Pass: legitimate with cart"
-"""
 
 
 # ==============================================================================
@@ -178,7 +159,6 @@ def format_brand_verification_prompt(brand_name, url, domain, content, official_
 def format_cart_verification_prompt(url, content):
     """
     Format cart verification prompt.
-    (This function no longer accepts dom_result)
     """
     return CART_VERIFICATION_PROMPT.substitute(
         url=url,

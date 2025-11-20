@@ -1,94 +1,140 @@
 """
-Contains the function for the DOM-based cart detection.
+Contains the function for the DOM-based cart detection and signal extraction.
+Implements the 4-Level Cart Detection Strategy:
+1. Standard (IDs/Classes)
+2. Accessible (ARIA/Text)
+3. Platform (Signatures)
+4. Dynamic (JS/Window objects)
 """
 
+from bs4 import BeautifulSoup
 from utils.setup_logger import logger
 import re
 
-# --- E-commerce Keyword Indicators ---
-# A list of common phrases. We will search for these in the text.
-# We use regex word boundaries (\b) to avoid partial matches
-# (e.g., "cart" in "cartoon").
+# --- Level 2 & 3: Keywords & Platforms ---
 CART_KEYWORD_PATTERNS = [
-    r'\badd to cart\b',
-    r'\badd to basket\b',
-    r'\bshopping cart\b',
-    r'\bmy cart\b',
-    r'\bview cart\b',
-    r'\bcheckout\b',
-    r'\bproceed to checkout\b',
-    r'\bbuy now\b',
+    r'\badd to cart\b', r'\badd to basket\b', r'\bshopping cart\b', r'\bmy cart\b', 
+    r'\bview cart\b', r'\bcheckout\b', r'\bbuy now\b',
+    r'\bmon panier\b', r'\bajouter au panier\b', r'\bvoir le panier\b', r'\bcommander\b',
+    r'\bwarenkorb\b', r'\bin den warenkorb\b', r'\bkasse\b',
+    r'\bmi cesta\b', r'\bcarrello\b', r'\bcarrinho\b', r'\bcomprar\b',
+    r'\bostoskori\b', r'\blisää ostoskoriin\b', # Finnish
+    r'\btill kassan\b', r'\bvarukorg\b', # Swedish
+    r'\bbasket\b', r'\bbag\b'
 ]
 
-# --- E-commerce Platform Signatures ---
-# Common footprints left by e-commerce platforms [cite: brand-verification-readme.md]
 PLATFORM_SIGNATURE_PATTERNS = [
-    r'shopify',             # For "powered by shopify" or shopify.com links
-    r'woocommerce',
-    r'bigcommerce',
-    r'magento',
-    r'square\.site',        # Squarespace e-commerce
-    r'myshopify\.com'
+    r'shopify', r'woocommerce', r'bigcommerce', r'magento',
+    r'square\.site', r'myshopify\.com', r'jetshop', r'prestashop',
+    r'salesforce', r'vtex', r'wix'
 ]
 
-# Compile the regex patterns for efficiency
-COMPILED_CART_PATTERNS = [
-    re.compile(pattern, re.IGNORECASE) for pattern in CART_KEYWORD_PATTERNS
-]
-COMPILED_PLATFORM_PATTERNS = [
-    re.compile(pattern, re.IGNORECASE) for pattern in PLATFORM_SIGNATURE_PATTERNS
+# --- Level 4: Deep/Dynamic Patterns (New) ---
+# Regex to find common e-commerce JS objects and events
+JS_CART_PATTERNS = [
+    r'window\.Shopify\.cart',
+    r'window\.woocommerce_params',
+    r'drupalSettings\.commerce',
+    r'fbq\([\'"]track[\'"],\s*[\'"]AddToCart[\'"]\)', # Facebook Pixel AddToCart
+    r'gtag\([\'"]event[\'"],\s*[\'"]add_to_cart[\'"]\)', # Google Analytics AddToCart
+    r'cart\s*[:=]\s*\{',   # Generic JS cart object
+    r'items\s*:\s*\[',     # Common JSON cart structure
+    r'["\']cart["\']\s*:', # JSON key
+    r'productLists'        # Jetshop specific (from 24shop.fi analysis)
 ]
 
-def dom_detects_cart(extracted_text: str) -> bool:
+# Regex for "Add to Cart" URL parameters
+URL_ACTION_PATTERNS = [
+    r'[?&]add-to-cart=',
+    r'[?&]action=add',
+    r'/cart/add',
+    r'/checkout/cart/add'
+]
+
+# Compile regex for efficiency
+COMPILED_CART_KEYWORDS = [re.compile(p, re.IGNORECASE) for p in CART_KEYWORD_PATTERNS]
+COMPILED_PLATFORMS = [re.compile(p, re.IGNORECASE) for p in PLATFORM_SIGNATURE_PATTERNS]
+COMPILED_JS_PATTERNS = [re.compile(p, re.IGNORECASE) for p in JS_CART_PATTERNS]
+COMPILED_URL_ACTIONS = [re.compile(p, re.IGNORECASE) for p in URL_ACTION_PATTERNS]
+
+
+def extract_cart_signals(html_content: str) -> str:
     """
-    Performs a simple DOM/text-based check for e-commerce indicators.
-    
-    This is a fast, non-LLM check that searches for common keywords
-    and platform signatures.
-    
-    Returns:
-        True if any cart indicator is found, False otherwise.
+    Scans HTML for all 4 levels of cart evidence and returns a readable summary.
     """
-    if not extracted_text:
-        logger.debug("DOM detect: No extracted text provided.")
-        return False
+    if not html_content:
+        return ""
+    
+    evidence = []
+    seen_evidence = set()
+
+    try:
+        soup = BeautifulSoup(html_content, 'lxml')
         
-    # We don't need to lowercase the whole text, since our
-    # compiled regex patterns use re.IGNORECASE.
-    
-    # 1. Check for cart keywords
-    for pattern in COMPILED_CART_PATTERNS:
-        if pattern.search(extracted_text):
-            logger.debug(f"DOM detect: Found cart keyword via pattern: {pattern.pattern}")
-            return True
-            
-    # 2. Check for e-commerce platform signatures
-    for pattern in COMPILED_PLATFORM_PATTERNS:
-        if pattern.search(extracted_text):
-            logger.debug(f"DOM detect: Found platform signature via pattern: {pattern.pattern}")
-            return True
+        # --- Level 1: Standard HTML Selectors (IDs/Classes) ---
+        # Expanded list of high-confidence selectors
+        L1_SELECTORS = [
+            'div[data-block="minicart"]', '#minicart', '.minicart', 
+            '#cart', '.cart', '#shopping-cart', '.shopping-cart',
+            '#bag', '.bag', '.header-cart', '.cart-trigger',
+            '.showcart', '.cart-icon', '.basket-icon',
+            'button[name="add"]', '.add-to-cart', '.btn-cart',
+            '[data-testid*="cart"]', '[data-drawer-trigger="cart"]'
+        ]
+        
+        for selector in L1_SELECTORS:
+            elements = soup.select(selector)
+            if elements:
+                # Just capture the first one to avoid noise
+                tag_str = str(elements[0]).split('>')[0] + '>'
+                msg = f"L1 (HTML): Found element matching '{selector}': {tag_str}"
+                if msg not in seen_evidence:
+                    evidence.append(msg)
+                    seen_evidence.add(msg)
 
-    # 3. If nothing is found
-    logger.debug("DOM detect: No cart or platform indicators found in text.")
-    return False
+        # --- Level 2: Text & Accessibility (ARIA) ---
+        # Check aria-labels
+        aria_carts = soup.find_all(attrs={"aria-label": re.compile(r"cart|basket|panier|kori|bag", re.I)})
+        for el in aria_carts[:3]:
+            msg = f"L2 (ARIA): Found aria-label='{el['aria-label']}'"
+            if msg not in seen_evidence:
+                evidence.append(msg)
+                seen_evidence.add(msg)
+        
+        # Check link HREFs
+        cart_links = soup.find_all('a', href=re.compile(r"/(cart|checkout|basket|panier)", re.I))
+        if cart_links:
+            evidence.append(f"L2 (Link): Found {len(cart_links)} links pointing to /cart or /checkout")
 
-if __name__ == "__main__":
-    # Example for testing
-    print("Testing DOM Cart Detector...")
-    
-    text_with_cart = "Welcome to my store. Product A. Price: $10. Add to Cart!"
-    text_with_platform = "This site is powered by Shopify. View our products."
-    text_no_cart = "This is a blog about products. Contact us for info."
-    text_partial_match = "This cartoon character is named Art."
-    
-    print(f"Test 1 (Found): {dom_detects_cart(text_with_cart)}") # True
-    print(f"Test 2 (Found): {dom_detects_cart(text_with_platform)}") # True
-    print(f"Test 3 (Not Found): {dom_detects_cart(text_no_cart)}") # False
-    print(f"Test 4 (Partial Match): {dom_detects_cart(text_partial_match)}") # False
-    
-    assert dom_detects_cart(text_with_cart) == True
-    assert dom_detects_cart(text_with_platform) == True
-    assert dom_detects_cart(text_no_cart) == False
-    assert dom_detects_cart(text_partial_match) == False
-    
-    print("\nTest passed.")
+        # --- Level 3: Platform Signatures ---
+        text_content = soup.get_text(" ", strip=True)
+        for pattern in COMPILED_PLATFORMS:
+            if pattern.search(text_content):
+                evidence.append(f"L3 (Platform): Detected platform signature '{pattern.pattern}'")
+                break # One platform is enough
+
+        # --- Level 4: Deep/Dynamic (JS & URL Actions) ---
+        # Check Scripts
+        scripts = soup.find_all('script')
+        for script in scripts:
+            if script.string:
+                for pattern in COMPILED_JS_PATTERNS:
+                    if pattern.search(script.string):
+                        evidence.append(f"L4 (JS): Found dynamic cart code '{pattern.pattern}'")
+                        break # Don't spam same pattern
+        
+        # Check for Action URLs in HTML (e.g. forms or links)
+        # We check the raw HTML string for speed on these patterns
+        for pattern in COMPILED_URL_ACTIONS:
+            if pattern.search(html_content):
+                 evidence.append(f"L4 (Action): Found direct add-to-cart URL pattern '{pattern.pattern}'")
+                 break
+
+    except Exception as e:
+        logger.error(f"Error extracting cart signals: {e}")
+        return ""
+
+    if not evidence:
+        return ""
+
+    return "\n".join(evidence[:15]) # Return top 15 signals max

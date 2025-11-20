@@ -4,13 +4,17 @@ through the full verification pipeline using SeleniumBase.
 """
 
 import os
+import re
 from urllib.parse import urlparse
 from utils.setup_logger import logger
 
-# --- NEW SeleniumBase Scraper ---
 from src.scraping.scrape_page import scrape_website
 from src.scraping.extract_content import extract_relevant_text
-from src.dom.parse_html_structure import extract_cart_signals
+
+# --- FIX: Import the upgraded extraction function ---
+from src.dom.detect_cart_indicators import extract_cart_signals
+# --------------------------------------------------
+
 from src.llm.verify_brand import llm_verify_brand_legitimacy
 from src.llm.verify_cart import llm_verify_cart_functionality
 from src.llm.parse_llm_output import parse_llm_json_response
@@ -25,22 +29,22 @@ os.makedirs(HTML_DEBUG_DIR, exist_ok=True)
 def _save_html_for_debugging(url: str, html_content: str):
     """Saves the raw HTML content to a debug file."""
     try:
-        import re
         safe_filename = re.sub(r'[^a-zA-Z0-9_-]', '_', url) + ".html"
         filepath = os.path.join(HTML_DEBUG_DIR, safe_filename)
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(html_content)
-    except Exception:
-        pass
+        logger.debug(f"Saved debug HTML for {url} to {filepath}")
+    except Exception as e:
+        logger.error(f"Failed to save debug HTML for {url}: {e}")
+
 
 def process_single_website(
     row: dict,
     official_domains: list[str] | None = None,
-    cached_scrape_result: tuple | None = None # --- FIX: Accept cached result
+    cached_scrape_result: tuple | None = None 
 ) -> tuple[int, str]:
     """
     Runs a single URL through the entire verification pipeline.
-    Uses cached_scrape_result if provided to avoid re-scraping.
     """
     
     url = row[INTERNAL_URL_COL]
@@ -54,15 +58,13 @@ def process_single_website(
     llm_cart_response = {"error": "Not run"}
 
     try:
-        # --- Step 1: Get Scraping Data (Cache or New) ---
+        # --- Step 1: Scrape (Cache or New) ---
         if cached_scrape_result:
             logger.info(f"Using cached scrape result for {url}")
             is_reachable, did_redirect, final_url, html_content = cached_scrape_result
         else:
-            logger.info(f"No cache found. Scraping {url}...")
             is_reachable, did_redirect, final_url, html_content = scrape_website(url)
         
-        # Check for scraping failures
         if not is_reachable:
             is_unreachable = True
             flag, reason = apply_decision_matrix(
@@ -72,7 +74,6 @@ def process_single_website(
             )
             return (flag, finalize_reason(reason))
 
-        # Check for redirects
         if did_redirect:
             flag, reason = apply_decision_matrix(
                 is_unreachable=is_unreachable, did_redirect=did_redirect,
@@ -81,17 +82,23 @@ def process_single_website(
             )
             return (flag, finalize_reason(reason))
             
-        # --- Step 2: Extract Text & Cart Signals ---
+        # --- Step 2: Extract Text & Signals ---
         extracted_text = extract_relevant_text(html_content or "")
-        cart_signals_html = extract_cart_signals(html_content or "")
-
+        
+        # --- FIX: Run the 4-Level Cart Detection ---
+        cart_evidence = extract_cart_signals(html_content or "")
+        
         if html_content:
             _save_html_for_debugging(url, html_content)
 
-        # --- Step 3: LLM Context Augmentation ---
+        # --- Step 3: Augment Cart Content for LLM ---
+        # This now includes the specific "L1", "L2", "L3", "L4" evidence logs
         augmented_cart_content = ""
-        if cart_signals_html:
-             augmented_cart_content = f"HIGH_CONFIDENCE_CART_HTML_SNIPPETS:\n{cart_signals_html}\n\nREMAINING_PAGE_CONTENT_TEXT:\n{extracted_text}"
+        if cart_evidence:
+             augmented_cart_content = (
+                 f"SYSTEM_DETECTED_CART_EVIDENCE:\n{cart_evidence}\n\n"
+                 f"PAGE_TEXT_CONTENT:\n{extracted_text}"
+             )
         else:
              augmented_cart_content = extracted_text
 
@@ -102,7 +109,7 @@ def process_single_website(
             brand_name=brand_name,
             url=final_url,
             domain=final_domain,
-            content=extracted_text, 
+            content=extracted_text, # Brand check uses clean text
             official_domains=official_domains
         )
         llm_brand_response = parse_llm_json_response(brand_llm_json_str, final_url)
@@ -110,7 +117,7 @@ def process_single_website(
         # --- Step 5: LLM Verification (Cart) ---
         cart_llm_json_str = llm_verify_cart_functionality(
             url=final_url,
-            content=augmented_cart_content 
+            content=augmented_cart_content # Cart check uses augmented evidence
         )
         llm_cart_response = parse_llm_json_response(cart_llm_json_str, final_url)
 
@@ -127,7 +134,6 @@ def process_single_website(
         flag = 1
         reason = REASON_LLM_ERROR
     
-    # --- Step 7: Finalize Reason ---
     final_reason = finalize_reason(reason)
     logger.info(f"Result for {url}: Flag={flag}, Reason='{final_reason}'")
     

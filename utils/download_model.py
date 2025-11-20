@@ -5,62 +5,54 @@ Utility for downloading the language model from Hugging Face.
 import os
 from huggingface_hub import hf_hub_download
 from config import settings
-
-# This is the specific 13B 8-bit GGUF model we discussed.
-# GGUF is the recommended format for running on Apple Silicon.
-MODEL_REPO_ID = "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF"
-MODEL_FILENAME = "Meta-Llama-3.1-8B-Instruct-Q8_0.gguf"
-MODEL_PATH = settings.MODEL_PATH
+from utils.setup_logger import logger
 
 def download_model_if_not_exists():
     """
-    Checks if the model file exists at the path specified in settings.
-    If not, it downloads the model from Hugging Face.
+    Checks if the local model file exists based on settings.
+    If not, it downloads it using the Repo ID and Filename from settings.
     """
-    if os.path.exists(MODEL_PATH):
-        print(f"Model already exists: {MODEL_PATH}")
+    # Only relevant for Local backend
+    if settings.LLM_BACKEND != "local":
+        logger.info(f"Backend is set to '{settings.LLM_BACKEND}'. Skipping local model download.")
         return
 
-    print(f"Model not found. Downloading {MODEL_FILENAME} to {MODEL_PATH}...")
+    model_path = settings.LOCAL_MODEL_PATH
+    repo_id = settings.HF_REPO_ID
+    filename = settings.HF_MODEL_FILENAME
+    
+    if os.path.exists(model_path):
+        logger.info(f"Local model already exists at: {model_path}")
+        return
+
+    logger.info(f"Model not found at {model_path}.")
+    logger.info(f"Downloading {filename} from {repo_id}...")
     
     # Ensure the models directory exists
-    # os.path.dirname(MODEL_PATH) will give "models"
-    models_dir = os.path.dirname(MODEL_PATH)
+    models_dir = os.path.dirname(model_path)
     if not os.path.exists(models_dir):
-        print(f"Creating directory: {models_dir}")
+        logger.info(f"Creating directory: {models_dir}")
         os.makedirs(models_dir)
 
     try:
-        # Download the file to the target path
+        # --- FIX: Removed deprecated 'resume_download' and 'local_dir_use_symlinks' ---
         hf_hub_download(
-            repo_id=MODEL_REPO_ID,
-            filename=MODEL_FILENAME,
-            local_dir=models_dir,
-            local_dir_use_symlinks=False, # Good practice to copy the file directly
-            # GGUF file is large, so we use the non-default etag-based resume
-            resume_download=True 
+            repo_id=repo_id,
+            filename=filename,
+            local_dir=models_dir
         )
-        
-        # The download saves to local_dir, but we want our exact path
-        # hf_hub_download might save it as models/Meta-Llama-3.1-13B-Instruct-8-Bit.GGUF
-        # Let's ensure the file is at the exact MODEL_PATH
-        # hf_hub_download should place it correctly, but let's double-check
-        
-        # After download, the file will be at os.path.join(models_dir, MODEL_FILENAME)
-        # which is exactly what MODEL_PATH is set to in settings.py. So no rename is needed.
-        
-        print(f"Model downloaded successfully: {MODEL_PATH}")
+        logger.info(f"Model downloaded successfully: {model_path}")
     
     except Exception as e:
-        print(f"Error downloading model: {e}")
-        print("Please check your internet connection and Hugging Face token.")
-        # Clean up partial download? hf_hub_download usually handles this.
-        if os.path.exists(MODEL_PATH):
-             os.remove(MODEL_PATH) # Remove partial file on error
+        logger.error(f"Error downloading model: {e}")
+        logger.error("Please check your .env configuration (HF_REPO_ID, HF_MODEL_FILENAME).")
+        # Clean up partial download on error
+        if os.path.exists(model_path):
+             os.remove(model_path)
         raise
 
 if __name__ == "__main__":
-    # This allows you to run this file directly to download the model
     # python -m utils.download_model
-    print("Running model download check...")
+    from utils.setup_logger import setup_logging
+    setup_logging()
     download_model_if_not_exists()
